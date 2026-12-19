@@ -1,0 +1,48 @@
+name: docker
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt -r requirements-dev.txt   # בדוק ב-README
+      - run: ruff check .
+      - run: pytest
+      - run: python contract.py
+        env:
+          CITY_KEY: ${{ secrets.CITY_KEY }}
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/matan865/docks
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Build and push
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            TAGS="pr-${{ github.event.pull_request.number }}"
+          else
+            TAGS="main ${{ github.sha }}"
+          fi
+          ARGS=""
+          for t in $TAGS; do ARGS="$ARGS -t $IMAGE:$t"; done
+          docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} $ARGS .
+          for t in $TAGS; do docker push $IMAGE:$t; done
